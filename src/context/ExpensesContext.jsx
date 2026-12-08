@@ -17,7 +17,7 @@ import {
   serverTimestamp,
 } from 'firebase/firestore'
 
-import { db } from '../services/firebase'
+import { db, esperarSesion } from '../services/firebase'
 
 import {
   SETTINGS_STORAGE_KEY,
@@ -104,74 +104,93 @@ export function ExpensesProvider({ children }) {
 
   useEffect(() => {
 
-    // Ordenamos los gastos por fecha, del más nuevo al más viejo.
-    const consulta = query(
-      gastosRef,
-      orderBy('createdAt', 'desc')
-    )
+    let cancelarGastos = () => {}
+    let activo = true
 
-    // Escuchamos los cambios en Firestore.
-    const cancelarSuscripcion = onSnapshot(
-      consulta,
+    // Primero esperamos la sesión anónima y después escuchamos los gastos.
+    const cancelarSesion = esperarSesion(() => {
+      if (!activo) return
+      cancelarGastos = escucharGastos()
+    })
 
-      (snapshot) => {
+    function escucharGastos() {
+      // Ordenamos los gastos por fecha, del más nuevo al más viejo.
+      const consulta = query(
+        gastosRef,
+        orderBy('createdAt', 'desc')
+      )
 
-        // Convertimos los documentos al formato
-        // que utilizan nuestras pantallas.
-        const gastosActualizados = snapshot.docs.map(
-          (documento) => {
+      // Escuchamos los cambios en Firestore.
+      const cancelarSuscripcion = onSnapshot(
+        consulta,
 
-            const datos = documento.data({
-              serverTimestamps: 'estimate',
-            })
+        (snapshot) => {
 
-            // Convertimos Timestamp de Firebase a fecha ISO.
-            const fechaFirestore =
-              datos.createdAt?.toDate?.()
+          // Convertimos los documentos al formato
+          // que utilizan nuestras pantallas.
+          const gastosActualizados = snapshot.docs.map(
+            (documento) => {
 
-            return {
-              id: documento.id,
+              const datos = documento.data({
+                serverTimestamps: 'estimate',
+              })
 
-              // Firestore utiliza nombres en inglés.
-              // Las pantallas siguen utilizando español.
-              descripcion: datos.title ?? '',
-              monto: datos.amount ?? 0,
-              categoria: datos.category ?? 'Otros',
-              notas: datos.notes ?? '',
+              // Convertimos Timestamp de Firebase a fecha ISO.
+              const fechaFirestore =
+                datos.createdAt?.toDate?.()
 
-              fecha:
-                fechaFirestore instanceof Date &&
-                !Number.isNaN(fechaFirestore.getTime())
-                  ? fechaFirestore.toISOString()
-                  : '',
+              return {
+                id: documento.id,
+
+                // Firestore utiliza nombres en inglés.
+                // Las pantallas siguen utilizando español.
+                descripcion: datos.title ?? '',
+                monto: datos.amount ?? 0,
+                categoria: datos.category ?? 'Otros',
+                notas: datos.notes ?? '',
+
+                fecha:
+                  fechaFirestore instanceof Date &&
+                  !Number.isNaN(fechaFirestore.getTime())
+                    ? fechaFirestore.toISOString()
+                    : '',
+              }
             }
-          }
-        )
+          )
 
-        // Actualizamos los gastos compartidos.
-        setExpenses(gastosActualizados)
+          // Actualizamos los gastos compartidos.
+          setExpenses(gastosActualizados)
 
-        // Finalizó la primera carga.
-        setIsLoaded(true)
-        setErrorCarga(null)
-      },
+          // Finalizó la primera carga.
+          setIsLoaded(true)
+          setErrorCarga(null)
+        },
 
-      (error) => {
-        console.error(
-          'Error al cargar los gastos:',
-          error
-        )
+        (error) => {
+          console.error(
+            'Error al cargar los gastos:',
+            error
+          )
 
-        setErrorCarga(
-          'No se pudieron cargar los gastos desde Firestore.'
-        )
+          // Mostramos el código del error (por ejemplo
+          // "permission-denied") para saber qué falló.
+          setErrorCarga(
+            `No se pudieron cargar los gastos desde Firestore (${error.code ?? error.message}).`
+          )
 
-        setIsLoaded(true)
-      }
-    )
+          setIsLoaded(true)
+        }
+      )
 
-    // Cancelamos la escucha al desmontar.
-    return () => cancelarSuscripcion()
+      return cancelarSuscripcion
+    }
+
+    // Cancelamos la sesión y la escucha al desmontar.
+    return () => {
+      activo = false
+      cancelarSesion()
+      cancelarGastos()
+    }
 
   }, [intentoCarga])
 

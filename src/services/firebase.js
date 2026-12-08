@@ -11,6 +11,12 @@ import {
   persistentMultipleTabManager,
 } from 'firebase/firestore'
 
+import {
+  getAuth,
+  onAuthStateChanged,
+  signInAnonymously,
+} from 'firebase/auth'
+
 // Configuración del mismo proyecto Firebase
 // que utiliza React Native.
 const firebaseConfig = {
@@ -39,3 +45,35 @@ export const db = appYaInicializada
         tabManager: persistentMultipleTabManager(),
       }),
     })
+
+// Autenticación anónima, igual que en la app de React Native.
+// Así las reglas de Firestore pueden pedir "request.auth != null"
+// sin depender del modo de prueba, que vence.
+export const auth = getAuth(app)
+
+// Espera a tener sesión (recuperada o nueva) y después llama a "listo".
+// Si la sesión falla (por ejemplo, sin conexión), seguimos igual:
+// Firestore puede funcionar desde la caché local.
+export function esperarSesion(listo) {
+  let avisado = false
+
+  const avisar = () => {
+    if (avisado) return
+    avisado = true
+    listo()
+  }
+
+  const cancelar = onAuthStateChanged(auth, (usuario) => {
+    if (usuario) {
+      avisar()
+      return
+    }
+
+    signInAnonymously(auth).catch((error) => {
+      console.error('Error al iniciar sesión anónima:', error)
+      avisar()
+    })
+  })
+
+  return cancelar
+}
