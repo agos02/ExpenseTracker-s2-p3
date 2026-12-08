@@ -10,6 +10,11 @@ export default defineConfig({
       // El Service Worker se actualiza solo cuando hay una versión nueva.
       registerType: 'autoUpdate',
 
+      // Registramos el Service Worker nosotros en src/main.jsx
+      // (con virtual:pwa-register) para poder buscar versiones nuevas
+      // y recargar la app sola cuando se publica un deploy en Vercel.
+      injectRegister: false,
+
       // Ya existe public/manifest.json: así nos aseguramos de tener uno solo.
       manifest: false,
 
@@ -19,6 +24,14 @@ export default defineConfig({
 
         // Cualquier ruta (por ejemplo /expenses/2) responde con index.html.
         navigateFallback: 'index.html',
+
+        // Borra las cachés de versiones viejas al activar una nueva.
+        cleanupOutdatedCaches: true,
+
+        // La versión nueva toma el control enseguida, sin esperar
+        // a que se cierren todas las pestañas.
+        skipWaiting: true,
+        clientsClaim: true,
       },
     }),
   ],
