@@ -28,6 +28,19 @@ const firebaseConfig = {
   appId: import.meta.env.VITE_FIREBASE_APP_ID,
 }
 
+// Si falta alguna variable (por ejemplo, no se cargaron en Vercel),
+// lo avisamos claro en vez de fallar con un error raro de Firestore.
+export const faltanVariablesFirebase = Object.entries(firebaseConfig)
+  .filter(([, valor]) => !valor)
+  .map(([clave]) => clave)
+
+if (faltanVariablesFirebase.length > 0) {
+  console.error(
+    'Faltan variables VITE_FIREBASE_* en el build:',
+    faltanVariablesFirebase
+  )
+}
+
 // Evitamos inicializar Firebase más de una vez.
 const appYaInicializada = getApps().length > 0
 
@@ -38,24 +51,41 @@ const app = appYaInicializada
 // En la PWA usamos caché persistente de Firestore.
 // Esto permite guardar datos localmente en IndexedDB,
 // incluso si cerramos y volvemos a abrir la página.
-export const db = appYaInicializada
-  ? getFirestore(app)
-  : initializeFirestore(app, {
+// Si el navegador no permite IndexedDB, usamos la caché en memoria.
+function crearFirestore() {
+  if (appYaInicializada) return getFirestore(app)
+
+  try {
+    return initializeFirestore(app, {
       localCache: persistentLocalCache({
         tabManager: persistentMultipleTabManager(),
       }),
     })
+  } catch (error) {
+    console.error('No se pudo usar la caché en IndexedDB:', error)
+    return getFirestore(app)
+  }
+}
+
+export const db =
+  faltanVariablesFirebase.length > 0 ? null : crearFirestore()
 
 // Autenticación anónima, igual que en la app de React Native.
 // Así las reglas de Firestore pueden pedir "request.auth != null"
 // sin depender del modo de prueba, que vence.
-export const auth = getAuth(app)
+export const auth =
+  faltanVariablesFirebase.length > 0 ? null : getAuth(app)
 
 // Espera a tener sesión (recuperada o nueva) y después llama a "listo".
 // Si la sesión falla (por ejemplo, sin conexión), seguimos igual:
 // Firestore puede funcionar desde la caché local.
 export function esperarSesion(listo) {
   let avisado = false
+
+  if (!auth) {
+    listo()
+    return () => {}
+  }
 
   const avisar = () => {
     if (avisado) return

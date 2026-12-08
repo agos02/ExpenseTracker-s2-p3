@@ -17,7 +17,11 @@ import {
   serverTimestamp,
 } from 'firebase/firestore'
 
-import { db, esperarSesion } from '../services/firebase'
+import {
+  db,
+  esperarSesion,
+  faltanVariablesFirebase,
+} from '../services/firebase'
 
 import {
   SETTINGS_STORAGE_KEY,
@@ -35,7 +39,7 @@ const AJUSTES_INICIALES = {
 }
 
 // Colección compartida con React Native.
-const gastosRef = collection(db, 'expenses')
+const gastosRef = db ? collection(db, 'expenses') : null
 
 // --------------------------------------------------
 // RECUPERAR AJUSTES DESDE LOCALSTORAGE
@@ -93,7 +97,11 @@ export function ExpensesProvider({ children }) {
   const [isLoaded, setIsLoaded] = useState(false)
 
   // Guardamos un posible error de conexión.
-  const [errorCarga, setErrorCarga] = useState(null)
+  const [errorCarga, setErrorCarga] = useState(
+    faltanVariablesFirebase.length > 0
+      ? 'Falta la configuración de Firebase (variables VITE_FIREBASE_* en Vercel).'
+      : null
+  )
 
   // Permite volver a intentar la conexión.
   const [intentoCarga, setIntentoCarga] = useState(0)
@@ -106,6 +114,9 @@ export function ExpensesProvider({ children }) {
 
     let cancelarGastos = () => {}
     let activo = true
+
+    // Sin configuración no podemos conectarnos a Firestore.
+    if (faltanVariablesFirebase.length > 0) return
 
     // Primero esperamos la sesión anónima y después escuchamos los gastos.
     const cancelarSesion = esperarSesion(() => {
